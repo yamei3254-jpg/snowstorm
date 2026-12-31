@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第一人稱 3D 暴風雪採購大作戰</title>
+  <style>
+    body {
+      margin: 0; overflow: hidden; touch-action: none;
+      font-family: "Noto Sans TC", sans-serif; background: #0b132b; color: #f8fafc;
+      user-select: none; -webkit-user-select: none;
+    }
+    .overlay {
+      position: fixed; inset: 0; background: rgba(11, 19, 43, 0.88); backdrop-filter: blur(6px);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 100; text-align: center; padding: 24px;
+    }
+    .overlay.hidden { display: none; }
+    .overlay h1 { font-size: 36px; margin: 0 0 12px; }
+    .overlay p { font-size: 17px; color: #cbd5e1; max-width: 480px; line-height: 1.6; margin: 0 0 24px; }
+    .overlay-btn { height: auto; padding: 12px 32px; font-size: 20px; border-radius: 12px; }
+    #failOverlay h1 { color: #f87171; }
+    #winOverlay h1 { color: #4ade80; }
+    #hud {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.85); padding: 10px 18px; border-radius: 12px;
+      display: flex; gap: 18px; align-items: center; font-size: 16px; font-weight: bold; z-index: 10;
+    }
+    #minimap { position: fixed; top: 14px; left: 14px; background: rgba(15, 23, 42, 0.85); padding: 8px; border-radius: 10px; z-index: 10; }
+    #minimap canvas { display: block; border-radius: 6px; }
+    #status {
+      position: fixed; bottom: 86px; left: 50%; transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.9); color: #fde047; padding: 8px 16px;
+      border-radius: 10px; font-size: 17px; font-weight: bold; z-index: 10; text-align: center; max-width: 90vw;
+    }
+    #pad { position: fixed; bottom: 14px; right: 16px; display: grid; grid-template-columns: repeat(3, 46px); gap: 5px; z-index: 10; }
+    button { height: 40px; border: none; border-radius: 8px; background: #0284c7; color: #fff; font-size: 16px; font-weight: bold; cursor: pointer; }
+    .empty { background: transparent; pointer-events: none; }
+    #resetBtn { height: 34px; padding: 0 12px; font-size: 14px; background: #475569; }
+    .tip { position: fixed; bottom: 16px; left: 16px; background: rgba(15, 23, 42, 0.8); padding: 8px 12px; border-radius: 8px; font-size: 13px; color: #bae6fd; z-index: 10; }
+  </style>
+</head>
+<body>
+  <div id="startOverlay" class="overlay">
+    <h1>❄️ 第一人稱 3D 暴風雪採購大作戰</h1>
+    <p>在 60 秒內收齊 <b>4 個黃色補給箱</b>，並回到<b>綠色安全屋</b>！<br />小心別撞到白色雪堆，也別被移動的紫色暴風雪追上。<br /><br />操作：單指拖曳轉頭 ｜ W/S/A/D、方向鍵或右下按鈕走路</p>
+    <button class="overlay-btn" onclick="startGame()">開始遊戲</button>
+  </div>
+  <div id="failOverlay" class="overlay hidden">
+    <h1>💀 遊戲失敗</h1><p id="failReason">你在暴風雪中遇難了！</p>
+    <button class="overlay-btn" onclick="startGame()">重新開始</button>
+  </div>
+  <div id="winOverlay" class="overlay hidden">
+    <h1>🎉 任務成功！</h1><p id="winReason">恭喜你順利帶回所有補給！</p>
+    <button class="overlay-btn" onclick="startGame()">再玩一次</button>
+  </div>
+
+  <div id="minimap"><canvas id="miniCanvas" width="128" height="128"></canvas></div>
+  <div id="hud">
+    <div>🛒 補給：<span id="bag">0 / 4</span></div>
+    <div>⏱️ 時間：<span id="timer">60</span>s</div>
+    <button id="resetBtn" onclick="startGame()">重新開始</button>
+  </div>
+  <div id="status">單指拖曳轉頭看四周，W/S/A/D 或方向鍵走路</div>
+  <div class="tip">拖曳看四周 ｜ W/S 前後 ｜ A/D 左右 ｜ 🟨 補給 ｜ ⬜ 雪堆 ｜ 🟪 暴風雪 ｜ 🟩 安全屋</div>
+  <div id="pad">
+    <button class="empty"></button><button onclick="stepRelative(0, 1)">⬆️</button><button class="empty"></button>
+    <button onclick="stepRelative(-1, 0)">⬅️</button><button onclick="stepRelative(0, -1)">⬇️</button><button onclick="stepRelative(1, 0)">➡️</button>
+  </div>
+
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <script>
+    const baseMap = [
+      [0,0,1,0,2,0,1,0],[0,1,1,0,0,1,0,0],[0,0,0,1,0,0,2,1],[1,1,0,0,1,0,0,0],
+      [0,2,0,1,0,1,1,0],[0,0,0,0,1,0,0,1],[1,0,1,0,0,2,0,0],[0,0,0,1,0,0,0,3]
+    ];
+    const initialStorms = [{ x:3,y:1 },{ x:5,y:4 },{ x:2,y:5 },{ x:6,y:6 }];
+    const SIZE = 8, TILE = 2.4, OFFSET = -((SIZE - 1) * TILE) / 2, EYE_HEIGHT = 1.35;
+
+    let scene, camera, renderer, worldGroup, snowFlakes, itemMeshes = {}, stormMeshes = [];
+    let map, player, storms, collected, totalItems, timeLeft, gameStarted = false, gameOver = true;
+    let countdownId = null, stormIntervalId = null;
+    let yaw = -0.65, pitch = -0.12, isDragging = false, prevMouse = { x:0, y:0 };
+    let currentCamPos = new THREE.Vector3(), targetCamPos = new THREE.Vector3(), walkBob = 0;
+
+    const gridToWorld = (gx, gy) => ({ x: OFFSET + gx * TILE, z: OFFSET + gy * TILE });
+
+    function rotateCamera(dx, dy, sx, sy) {
+      yaw -= dx * sx;
+      pitch = Math.max(-0.85, Math.min(0.85, pitch - dy * sy));
+      camera.rotation.y = yaw; camera.rotation.x = pitch;
+    }
+
+    function setupThree() {
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0f172a);
+      scene.fog = new THREE.FogExp2(0x1e293b, 0.038);
+      camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 100);
+      camera.rotation.order = "YXZ";
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(innerWidth, innerHeight);
+      document.body.appendChild(renderer.domElement);
+
+      scene.add(new THREE.AmbientLight(0xdbeafe, 0.9));
+      const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+      dirLight.position.set(8, 18, 10); scene.add(dirLight);
+      worldGroup = new THREE.Group(); scene.add(worldGroup);
+
+      const pos = new Float32Array(550 * 3);
+      for (let i = 0; i < 550; i++) { pos[i*3] = (Math.random()-0.5)*34; pos[i*3+1] = Math.random()*14; pos[i*3+2] = (Math.random()-0.5)*34; }
+      const flakeGeo = new THREE.BufferGeometry();
+      flakeGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      snowFlakes = new THREE.Points(flakeGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.18 }));
+      scene.add(snowFlakes);
+
+      addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+      const beginDrag = (x, y) => { if (!gameStarted || gameOver) return; isDragging = true; prevMouse = { x, y }; };
+      const moveDrag = (x, y, sx, sy) => { if (!isDragging || !gameStarted || gameOver) return; rotateCamera(x - prevMouse.x, y - prevMouse.y, sx, sy); prevMouse = { x, y }; };
+      const endDrag = () => { isDragging = false; };
+
+      renderer.domElement.addEventListener("mousedown", e => { if (e.button === 0) beginDrag(e.clientX, e.clientY); });
+      addEventListener("mousemove", e => moveDrag(e.clientX, e.clientY, 0.006, 0.005));
+      addEventListener("mouseup", endDrag);
+
+      renderer.domElement.addEventListener("touchstart", e => { if (e.touches.length === 1) beginDrag(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+      addEventListener("touchmove", e => { if (e.touches.length === 1) moveDrag(e.touches[0].clientX, e.touches[0].clientY, 0.008, 0.006); }, { passive: true });
+      addEventListener("touchend", endDrag); addEventListener("touchcancel", endDrag);
+    }
+
+    function buildWorld() {
+      while (worldGroup.children.length) worldGroup.remove(worldGroup.children[0]);
+      itemMeshes = {}; stormMeshes = [];
+
+      const floor = new THREE.Mesh(new THREE.BoxGeometry(SIZE*TILE+6, 0.5, SIZE*TILE+6), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+      floor.position.y = -0.35; worldGroup.add(floor);
+
+      for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+        const p = gridToWorld(x, y), v = map[y][x];
+        const tile = new THREE.Mesh(new THREE.BoxGeometry(TILE*0.92, 0.12, TILE*0.92), new THREE.MeshStandardMaterial({ color: (x+y)%2 ? 0x3b495e : 0x475569 }));
+        tile.position.set(p.x, -0.05, p.z); worldGroup.add(tile);
+
+        if (v === 1) {
+          const snow = new THREE.Mesh(new THREE.BoxGeometry(TILE*0.85, 1.8, TILE*0.85), new THREE.MeshStandardMaterial({ color: 0xf1f5f9 }));
+          snow.position.set(p.x, 0.9, p.z); worldGroup.add(snow);
+        } else if (v === 2) {
+          const box = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0x78350f, emissiveIntensity: 0.4 }));
+          box.position.set(p.x, 0.75, p.z); worldGroup.add(box); itemMeshes[`${x},${y}`] = box;
+        } else if (v === 3) {
+          const house = new THREE.Group();
+          const wall = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.5, 1.7), new THREE.MeshStandardMaterial({ color: 0x22c55e })); wall.position.y = 0.75;
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(1.4, 1.1, 4), new THREE.MeshStandardMaterial({ color: 0xef4444 })); roof.position.y = 2.05; roof.rotation.y = Math.PI/4;
+          house.add(wall, roof); house.position.set(p.x, 0, p.z); worldGroup.add(house);
+        }
+      }
+
+      const stormGeo = new THREE.CylinderGeometry(0.45, 0.9, 2.5, 14);
+      const stormMat = new THREE.MeshStandardMaterial({ color: 0x818cf8, transparent: true, opacity: 0.86 });
+      storms.forEach(() => { const m = new THREE.Mesh(stormGeo, stormMat); m.position.y = 1.25; worldGroup.add(m); stormMeshes.push(m); });
+      syncStormsPos();
+    }
+
+    function syncStormsPos() { storms.forEach((s, i) => { const p = gridToWorld(s.x, s.y); stormMeshes[i].position.set(p.x, 1.25, p.z); }); }
+    function clearTimers() { clearInterval(countdownId); clearInterval(stormIntervalId); }
+    const setOverlays = (showId) => ["startOverlay","failOverlay","winOverlay"].forEach(id => document.getElementById(id).classList.toggle("hidden", id !== showId));
+
+    function prepareWorld() {
+      clearTimers();
+      map = baseMap.map(r => [...r]); player = { x:0, y:0 }; storms = initialStorms.map(s => ({ ...s }));
+      collected = 0; totalItems = map.flat().filter(v => v === 2).length; timeLeft = 60;
+      gameStarted = false; gameOver = true; yaw = -0.65; pitch = -0.12; rotateCamera(0, 0, 0, 0);
+      document.getElementById("bag").textContent = `0 / ${totalItems}`;
+      document.getElementById("timer").textContent = timeLeft;
+      buildWorld();
+      const p = gridToWorld(0, 0); targetCamPos.set(p.x, EYE_HEIGHT, p.z); currentCamPos.copy(targetCamPos); camera.position.copy(currentCamPos);
+      drawMinimap();
+    }
+
+    function startGame() {
+      prepareWorld(); setOverlays(null); gameStarted = true; gameOver = false;
+      document.getElementById("status").textContent = "單指拖曳轉頭看四周，W/S/A/D 或方向鍵走路";
+      countdownId = setInterval(() => { if (!gameOver && --timeLeft <= 0) { document.getElementById("timer").textContent = 0; endGame("⏰ 時間到！你在暴風雪中迷路了。", false); } else if (!gameOver) document.getElementById("timer").textContent = timeLeft; }, 1000);
+      stormIntervalId = setInterval(() => { if (!gameOver) moveStorms(); }, 1200);
+    }
+
+    function endGame(msg, isWin) {
+      gameOver = true; isDragging = false; clearTimers();
+      document.getElementById("status").textContent = msg; drawMinimap();
+      document.getElementById(isWin ? "winReason" : "failReason").textContent = msg;
+      setOverlays(isWin ? "winOverlay" : "failOverlay");
+    }
+
+    function moveStorms() {
+      const dirs = [[0,-1],[0,1],[-1,0],[1,0]];
+      for (const s of storms) {
+        const [dx, dy] = dirs[Math.floor(Math.random() * 4)];
+        const nx = s.x + dx, ny = s.y + dy;
+        if (nx<0||nx>=SIZE||ny<0||ny>=SIZE||map[ny][nx]!==0||storms.some(o=>o!==s&&o.x===nx&&o.y===ny)) continue;
+        s.x = nx; s.y = ny;
+        if (s.x === player.x && s.y === player.y) { syncStormsPos(); endGame("🌪️ 移動的暴風雪追上你了！", false); return; }
+      }
+      syncStormsPos(); drawMinimap();
+    }
+
+    function stepRelative(rightStep, forwardStep) {
+      if (!gameStarted || gameOver) return;
+      const mx = -Math.sin(yaw)*forwardStep + Math.cos(yaw)*rightStep;
+      const mz = -Math.cos(yaw)*forwardStep - Math.sin(yaw)*rightStep;
+      moveGrid(Math.abs(mx)>=Math.abs(mz)?(mx>=0?1:-1):0, Math.abs(mx)<Math.abs(mz)?(mz>=0?1:-1):0);
+    }
+
+    function moveGrid(dx, dy) {
+      if (!gameStarted || gameOver) return;
+      const nx = player.x + dx, ny = player.y + dy;
+      if (nx<0||nx>=SIZE||ny<0||ny>=SIZE) { document.getElementById("status").textContent = "已經到暴風雪邊界囉！"; return; }
+      if (map[ny][nx] === 1) { endGame("❄️ 你撞到固定雪堆了！", false); return; }
+      player.x = nx; player.y = ny; const p = gridToWorld(nx, ny); targetCamPos.set(p.x, EYE_HEIGHT, p.z); walkBob = 1;
+      if (storms.some(s => s.x===nx && s.y===ny)) { endGame("🌪️ 你走進移動的暴風雪裡了！", false); return; }
+      if (map[ny][nx] === 2) {
+        map[ny][nx] = 0; collected++; document.getElementById("bag").textContent = `${collected} / ${totalItems}`;
+        if (itemMeshes[`${nx},${ny}`]) { worldGroup.remove(itemMeshes[`${nx},${ny}`]); delete itemMeshes[`${nx},${ny}`]; }
+        document.getElementById("status").textContent = `拿到補給箱了！（${collected}/${totalItems}）`;
+      }
+      if (map[ny][nx] === 3) {
+        if (collected === totalItems) endGame(`剩餘 ${timeLeft} 秒時買齊補給並回到安全屋！`, true);
+        else document.getElementById("status").textContent = `還沒拿齊喔！還差 ${totalItems - collected} 個補給箱。`;
+      }
+      drawMinimap();
+    }
+
+    function drawMinimap() {
+      const c = document.getElementById("miniCanvas"), ctx = c.getContext("2d"), cell = c.width / SIZE;
+      ctx.clearRect(0, 0, c.width, c.height);
+      for (let y=0;y<SIZE;y++) for (let x=0;x<SIZE;x++) {
+        const v = map[y][x];
+        ctx.fillStyle = v===1?"#e2e8f0":v===2?"#fbbf24":v===3?"#22c55e":"#334155";
+        ctx.fillRect(x*cell+1, y*cell+1, cell-2, cell-2);
+      }
+      ctx.fillStyle = "#818cf8"; storms.forEach(s => { ctx.beginPath(); ctx.arc((s.x+0.5)*cell, (s.y+0.5)*cell, cell*0.32, 0, Math.PI*2); ctx.fill(); });
+      const px = (player.x+0.5)*cell, py = (player.y+0.5)*cell;
+      ctx.fillStyle = "#38bdf8"; ctx.beginPath(); ctx.arc(px, py, cell*0.36, 0, Math.PI*2); ctx.fill();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px-Math.sin(yaw)*cell*0.55, py-Math.cos(yaw)*cell*0.55); ctx.stroke();
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      currentCamPos.lerp(targetCamPos, 0.2);
+      camera.position.set(currentCamPos.x, walkBob>0.01 ? EYE_HEIGHT+Math.sin(walkBob*Math.PI)*0.12 : EYE_HEIGHT, currentCamPos.z);
+      walkBob *= 0.85;
+      Object.values(itemMeshes).forEach(m => m.rotation.y += 0.03);
+      stormMeshes.forEach(m => m.rotation.y += 0.08);
+      const posAttr = snowFlakes.geometry.getAttribute("position");
+      for (let i=0; i<posAttr.count; i++) {
+        let y = posAttr.getY(i)-0.07, x = posAttr.getX(i)-0.03;
+        if (y<0) y=14; if (x<-17) x=17; posAttr.setY(i, y); posAttr.setX(i, x);
+      }
+      posAttr.needsUpdate = true;
+      renderer.render(scene, camera);
+    }
+
+    addEventListener("keydown", e => {
+      if (!gameStarted || gameOver) return;
+      const k = e.key.toLowerCase();
+      if (e.key==="ArrowUp"||k==="w") stepRelative(0,1);
+      if (e.key==="ArrowDown"||k==="s") stepRelative(0,-1);
+      if (e.key==="ArrowLeft"||k==="a") stepRelative(-1,0);
+      if (e.key==="ArrowRight"||k==="d") stepRelative(1,0);
+    });
+
+    setupThree(); prepareWorld(); animate();
+  </script>
+</body>
+</html>
