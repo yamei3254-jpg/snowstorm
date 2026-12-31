@@ -24,10 +24,24 @@
     #hud {
       position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
       background: rgba(15, 23, 42, 0.85); padding: 10px 18px; border-radius: 12px;
-      display: flex; gap: 18px; align-items: center; font-size: 16px; font-weight: bold; z-index: 10;
+      display: flex; gap: 14px; align-items: center; font-size: 16px; font-weight: bold; z-index: 10;
+      white-space: nowrap;
     }
-    #minimap { position: fixed; top: 14px; left: 14px; background: rgba(15, 23, 42, 0.85); padding: 8px; border-radius: 10px; z-index: 10; }
+    #minimap {
+      position: fixed; top: 14px; left: 14px; background: rgba(15, 23, 42, 0.85);
+      padding: 8px; border-radius: 10px; z-index: 10; cursor: pointer;
+    }
     #minimap canvas { display: block; border-radius: 6px; }
+    #mapModal {
+      position: fixed; inset: 0; background: rgba(11, 19, 43, 0.92);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 90; gap: 16px;
+    }
+    #mapModal.hidden { display: none; }
+    #bigMapCanvas {
+      width: min(82vw, 380px); height: min(82vw, 380px);
+      background: #0f172a; border-radius: 14px; box-shadow: 0 12px 36px rgba(0,0,0,0.6);
+    }
     #status {
       position: fixed; bottom: 86px; left: 50%; transform: translateX(-50%);
       background: rgba(15, 23, 42, 0.9); color: #fde047; padding: 8px 16px;
@@ -36,14 +50,14 @@
     #pad { position: fixed; bottom: 14px; right: 16px; display: grid; grid-template-columns: repeat(3, 46px); gap: 5px; z-index: 10; }
     button { height: 40px; border: none; border-radius: 8px; background: #0284c7; color: #fff; font-size: 16px; font-weight: bold; cursor: pointer; }
     .empty { background: transparent; pointer-events: none; }
-    #resetBtn { height: 34px; padding: 0 12px; font-size: 14px; background: #475569; }
+    #resetBtn, #bgmBtn, #mapBtn { height: 34px; padding: 0 10px; font-size: 13px; background: #475569; }
     .tip { position: fixed; bottom: 16px; left: 16px; background: rgba(15, 23, 42, 0.8); padding: 8px 12px; border-radius: 8px; font-size: 13px; color: #bae6fd; z-index: 10; }
   </style>
 </head>
 <body>
   <div id="startOverlay" class="overlay">
     <h1>❄️ 第一人稱 3D 暴風雪採購大作戰</h1>
-    <p>在 60 秒內收齊 <b>4 個黃色補給箱</b>，並回到<b>綠色安全屋</b>！<br />小心別撞到白色雪堆，也別被移動的紫色暴風雪追上。<br /><br />操作：單指拖曳轉頭 ｜ W/S/A/D、方向鍵或右下按鈕走路</p>
+    <p>在 60 秒內收齊 <b>4 個黃色補給箱</b>，並回到<b>綠色安全屋</b>！<br />每次重開，<b>你的出生位置</b>和<b>暴風雪位置</b>都會隨機變化。<br /><br />操作：單指拖曳轉頭 ｜ W/S/A/D、方向鍵或右下按鈕走路 ｜ 點地圖可放大</p>
     <button class="overlay-btn" onclick="startGame()">開始遊戲</button>
   </div>
   <div id="failOverlay" class="overlay hidden">
@@ -55,14 +69,25 @@
     <button class="overlay-btn" onclick="startGame()">再玩一次</button>
   </div>
 
-  <div id="minimap"><canvas id="miniCanvas" width="128" height="128"></canvas></div>
+  <!-- 放大地圖視窗 -->
+  <div id="mapModal" class="hidden" onclick="toggleBigMap(false)">
+    <div style="font-size:20px;font-weight:bold;">🗺️ 暴風雪地圖（點任意處關閉）</div>
+    <canvas id="bigMapCanvas" width="380" height="380"></canvas>
+    <div style="font-size:14px;color:#bae6fd;">🟦 你（含朝向）｜ 🟨 補給箱 ｜ ⬜ 雪堆 ｜ 🟪 暴風雪 ｜ 🟩 安全屋</div>
+  </div>
+
+  <div id="minimap" onclick="toggleBigMap(true)" title="點一下放大地圖">
+    <canvas id="miniCanvas" width="128" height="128"></canvas>
+  </div>
   <div id="hud">
     <div>🛒 補給：<span id="bag">0 / 4</span></div>
     <div>⏱️ 時間：<span id="timer">60</span>s</div>
-    <button id="resetBtn" onclick="startGame()">重新開始</button>
+    <button id="bgmBtn" onclick="toggleBgm()">🎵 音樂：開</button>
+    <button id="mapBtn" onclick="toggleBigMap(true)">🗺️ 地圖</button>
+    <button id="resetBtn" onclick="startGame()">重開</button>
   </div>
   <div id="status">單指拖曳轉頭看四周，W/S/A/D 或方向鍵走路</div>
-  <div class="tip">拖曳看四周 ｜ W/S 前後 ｜ A/D 左右 ｜ 🟨 補給 ｜ ⬜ 雪堆 ｜ 🟪 暴風雪 ｜ 🟩 安全屋</div>
+  <div class="tip">拖曳看四周 ｜ 點左上地圖放大 ｜ 🟨 補給 ｜ ⬜ 雪堆 ｜ 🟪 暴風雪 ｜ 🟩 安全屋</div>
   <div id="pad">
     <button class="empty"></button><button onclick="stepRelative(0, 1)">⬆️</button><button class="empty"></button>
     <button onclick="stepRelative(-1, 0)">⬅️</button><button onclick="stepRelative(0, -1)">⬇️</button><button onclick="stepRelative(1, 0)">➡️</button>
@@ -74,7 +99,6 @@
       [0,0,1,0,2,0,1,0],[0,1,1,0,0,1,0,0],[0,0,0,1,0,0,2,1],[1,1,0,0,1,0,0,0],
       [0,2,0,1,0,1,1,0],[0,0,0,0,1,0,0,1],[1,0,1,0,0,2,0,0],[0,0,0,1,0,0,0,3]
     ];
-    const initialStorms = [{ x:3,y:1 },{ x:5,y:4 },{ x:2,y:5 },{ x:6,y:6 }];
     const SIZE = 8, TILE = 2.4, OFFSET = -((SIZE - 1) * TILE) / 2, EYE_HEIGHT = 1.35;
 
     let scene, camera, renderer, worldGroup, snowFlakes, itemMeshes = {}, stormMeshes = [];
@@ -82,6 +106,66 @@
     let countdownId = null, stormIntervalId = null;
     let yaw = -0.65, pitch = -0.12, isDragging = false, prevMouse = { x:0, y:0 };
     let currentCamPos = new THREE.Vector3(), targetCamPos = new THREE.Vector3(), walkBob = 0;
+
+    // 內建 Web Audio 背景音樂
+    let audioCtx = null, bgmTimer = null, bgmEnabled = true, noteStep = 0;
+    const bgmNotes = [261.63, 329.63, 392.00, 523.25, 392.00, 329.63, 293.66, 349.23];
+
+    function playBgmNote() {
+      if (!bgmEnabled || !gameStarted || gameOver) return;
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = bgmNotes[noteStep % bgmNotes.length];
+      gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.04, audioCtx.currentTime + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0008, audioCtx.currentTime + 0.45);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.48);
+      noteStep++;
+    }
+
+    function startBgm() { stopBgm(); if (!bgmEnabled) return; playBgmNote(); bgmTimer = setInterval(playBgmNote, 520); }
+    function stopBgm() { if (bgmTimer) { clearInterval(bgmTimer); bgmTimer = null; } }
+    function toggleBgm() {
+      bgmEnabled = !bgmEnabled;
+      document.getElementById("bgmBtn").textContent = bgmEnabled ? "🎵 音樂：開" : "🔇 音樂：關";
+      if (bgmEnabled && gameStarted && !gameOver) startBgm(); else stopBgm();
+    }
+
+    function toggleBigMap(show) {
+      document.getElementById("mapModal").classList.toggle("hidden", !show);
+      if (show) drawMaps();
+    }
+
+    // 每次重新開始都隨機產生玩家出生位置（從空地中抽一格）
+    function randomPlayerStart() {
+      const empties = [];
+      for (let y = 0; y < SIZE; y++) {
+        for (let x = 0; x < SIZE; x++) {
+          if (map[y][x] === 0) empties.push({ x, y });
+        }
+      }
+      return empties[Math.floor(Math.random() * empties.length)];
+    }
+
+    // 每次重新開始都隨機產生暴風雪位置（避開玩家出生點周圍至少 2 格）
+    function randomStorms(count = 4) {
+      const candidates = [];
+      for (let y = 0; y < SIZE; y++) {
+        for (let x = 0; x < SIZE; x++) {
+          const dist = Math.abs(x - player.x) + Math.abs(y - player.y);
+          if (map[y][x] === 0 && dist >= 2) candidates.push({ x, y });
+        }
+      }
+      const result = [];
+      while (result.length < count && candidates.length > 0) {
+        const idx = Math.floor(Math.random() * candidates.length);
+        result.push(candidates.splice(idx, 1)[0]);
+      }
+      return result;
+    }
 
     const gridToWorld = (gx, gy) => ({ x: OFFSET + gx * TILE, z: OFFSET + gy * TILE });
 
@@ -161,31 +245,40 @@
     }
 
     function syncStormsPos() { storms.forEach((s, i) => { const p = gridToWorld(s.x, s.y); stormMeshes[i].position.set(p.x, 1.25, p.z); }); }
-    function clearTimers() { clearInterval(countdownId); clearInterval(stormIntervalId); }
+    function clearTimers() { clearInterval(countdownId); clearInterval(stormIntervalId); stopBgm(); }
     const setOverlays = (showId) => ["startOverlay","failOverlay","winOverlay"].forEach(id => document.getElementById(id).classList.toggle("hidden", id !== showId));
 
     function prepareWorld() {
       clearTimers();
-      map = baseMap.map(r => [...r]); player = { x:0, y:0 }; storms = initialStorms.map(s => ({ ...s }));
+      map = baseMap.map(r => [...r]);
+      player = randomPlayerStart();
+      storms = randomStorms(4);
       collected = 0; totalItems = map.flat().filter(v => v === 2).length; timeLeft = 60;
       gameStarted = false; gameOver = true; yaw = -0.65; pitch = -0.12; rotateCamera(0, 0, 0, 0);
       document.getElementById("bag").textContent = `0 / ${totalItems}`;
       document.getElementById("timer").textContent = timeLeft;
       buildWorld();
-      const p = gridToWorld(0, 0); targetCamPos.set(p.x, EYE_HEIGHT, p.z); currentCamPos.copy(targetCamPos); camera.position.copy(currentCamPos);
-      drawMinimap();
+      const p = gridToWorld(player.x, player.y);
+      targetCamPos.set(p.x, EYE_HEIGHT, p.z); currentCamPos.copy(targetCamPos); camera.position.copy(currentCamPos);
+      drawMaps();
     }
 
     function startGame() {
-      prepareWorld(); setOverlays(null); gameStarted = true; gameOver = false;
+      prepareWorld(); setOverlays(null); gameStarted = true; gameOver = false; noteStep = 0;
       document.getElementById("status").textContent = "單指拖曳轉頭看四周，W/S/A/D 或方向鍵走路";
-      countdownId = setInterval(() => { if (!gameOver && --timeLeft <= 0) { document.getElementById("timer").textContent = 0; endGame("⏰ 時間到！你在暴風雪中迷路了。", false); } else if (!gameOver) document.getElementById("timer").textContent = timeLeft; }, 1000);
+      startBgm();
+      countdownId = setInterval(() => {
+        if (gameOver) return;
+        timeLeft--;
+        document.getElementById("timer").textContent = Math.max(0, timeLeft);
+        if (timeLeft <= 0) endGame("⏰ 時間到！你在暴風雪中迷路了。", false);
+      }, 1000);
       stormIntervalId = setInterval(() => { if (!gameOver) moveStorms(); }, 1200);
     }
 
     function endGame(msg, isWin) {
       gameOver = true; isDragging = false; clearTimers();
-      document.getElementById("status").textContent = msg; drawMinimap();
+      document.getElementById("status").textContent = msg; drawMaps();
       document.getElementById(isWin ? "winReason" : "failReason").textContent = msg;
       setOverlays(isWin ? "winOverlay" : "failOverlay");
     }
@@ -199,7 +292,7 @@
         s.x = nx; s.y = ny;
         if (s.x === player.x && s.y === player.y) { syncStormsPos(); endGame("🌪️ 移動的暴風雪追上你了！", false); return; }
       }
-      syncStormsPos(); drawMinimap();
+      syncStormsPos(); drawMaps();
     }
 
     function stepRelative(rightStep, forwardStep) {
@@ -225,11 +318,11 @@
         if (collected === totalItems) endGame(`剩餘 ${timeLeft} 秒時買齊補給並回到安全屋！`, true);
         else document.getElementById("status").textContent = `還沒拿齊喔！還差 ${totalItems - collected} 個補給箱。`;
       }
-      drawMinimap();
+      drawMaps();
     }
 
-    function drawMinimap() {
-      const c = document.getElementById("miniCanvas"), ctx = c.getContext("2d"), cell = c.width / SIZE;
+    function drawSingleMap(canvasId) {
+      const c = document.getElementById(canvasId), ctx = c.getContext("2d"), cell = c.width / SIZE;
       ctx.clearRect(0, 0, c.width, c.height);
       for (let y=0;y<SIZE;y++) for (let x=0;x<SIZE;x++) {
         const v = map[y][x];
@@ -239,7 +332,13 @@
       ctx.fillStyle = "#818cf8"; storms.forEach(s => { ctx.beginPath(); ctx.arc((s.x+0.5)*cell, (s.y+0.5)*cell, cell*0.32, 0, Math.PI*2); ctx.fill(); });
       const px = (player.x+0.5)*cell, py = (player.y+0.5)*cell;
       ctx.fillStyle = "#38bdf8"; ctx.beginPath(); ctx.arc(px, py, cell*0.36, 0, Math.PI*2); ctx.fill();
-      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px-Math.sin(yaw)*cell*0.55, py-Math.cos(yaw)*cell*0.55); ctx.stroke();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = Math.max(2, cell*0.08); ctx.beginPath();
+      ctx.moveTo(px, py); ctx.lineTo(px-Math.sin(yaw)*cell*0.55, py-Math.cos(yaw)*cell*0.55); ctx.stroke();
+    }
+
+    function drawMaps() {
+      drawSingleMap("miniCanvas");
+      if (!document.getElementById("mapModal").classList.contains("hidden")) drawSingleMap("bigMapCanvas");
     }
 
     function animate() {
@@ -247,8 +346,8 @@
       currentCamPos.lerp(targetCamPos, 0.2);
       camera.position.set(currentCamPos.x, walkBob>0.01 ? EYE_HEIGHT+Math.sin(walkBob*Math.PI)*0.12 : EYE_HEIGHT, currentCamPos.z);
       walkBob *= 0.85;
-      Object.values(itemMeshes).forEach(m => m.rotation.y += 0.03);
-      stormMeshes.forEach(m => m.rotation.y += 0.08);
+      Object.values(itemMeshes).forEach(m => { m.rotation.y += 0.03; });
+      stormMeshes.forEach(m => { m.rotation.y += 0.08; });
       const posAttr = snowFlakes.geometry.getAttribute("position");
       for (let i=0; i<posAttr.count; i++) {
         let y = posAttr.getY(i)-0.07, x = posAttr.getX(i)-0.03;
@@ -259,6 +358,7 @@
     }
 
     addEventListener("keydown", e => {
+      if (e.key === "Escape") { toggleBigMap(false); return; }
       if (!gameStarted || gameOver) return;
       const k = e.key.toLowerCase();
       if (e.key==="ArrowUp"||k==="w") stepRelative(0,1);
